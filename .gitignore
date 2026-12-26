@@ -1,2 +1,6 @@
+.godot/
 build/
-.gradle/
+*.apk
+*.jks
+*.keystore
+__pycache__/
