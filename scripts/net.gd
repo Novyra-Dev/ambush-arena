@@ -9,6 +9,7 @@ signal status_changed(text: String)
 const GAME_PORT := 7777
 const DISCOVERY_PORT := 7778
 const MAX_PLAYERS := 12
+const CHARACTER_COUNT := 18
 const BROADCAST_INTERVAL := 1.0
 const ROOM_TIMEOUT := 3.0
 const MAGIC := "TDS1"
@@ -19,9 +20,11 @@ var room_name := ""
 var is_hosting := false
 var current_map := ""
 var bot_count := 0   # chosen on the Rooms screen
+var team_mode := false  # chosen on the Rooms screen
+var match_teams := false  # 2 vs 2 in the running match
 var match_bots := 0  # bots in the running match, set by the host
 
-# Character chosen on this device (0-15), and every player's choice in the room.
+# Character chosen on this device (0 to CHARACTER_COUNT - 1), and every player's choice in the room.
 var selected_character := 0
 var player_characters: Dictionary = {}  # peer_id -> character index
 var player_names: Dictionary = {}  # peer_id -> name
@@ -203,18 +206,19 @@ func start_match(path: String) -> void:
 	if in_room() and multiplayer.multiplayer_peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
 		status_changed.emit("Still connecting...")
 	elif not in_room():
-		_load_map(path, bot_count)
+		_load_map(path, bot_count, team_mode)
 	elif is_hosting:
-		_load_map.rpc(path, bot_count)
+		_load_map.rpc(path, bot_count, team_mode)
 	else:
 		status_changed.emit("Only the host can start")
 
 
 @rpc("authority", "reliable", "call_local")
-func _load_map(path: String, bots: int) -> void:
+func _load_map(path: String, bots: int, teams: bool) -> void:
 	if not path.begins_with("res://scenes/map_"):
 		return
 	match_bots = clampi(bots, 0, 3)
+	match_teams = teams
 	current_map = path
 	get_tree().change_scene_to_file(path)
 
@@ -227,7 +231,7 @@ func _register_character(index: int, player_name: String) -> void:
 	if not is_hosting:
 		return
 	var sender := multiplayer.get_remote_sender_id()
-	player_characters[sender] = clampi(index, 0, 7)
+	player_characters[sender] = clampi(index, 0, CHARACTER_COUNT - 1)
 	player_names[sender] = Prefs.clean_name(player_name)
 	_sync_characters.rpc(player_characters, player_names)
 
@@ -316,7 +320,7 @@ func _on_peer_connected(_id: int) -> void:
 	if is_hosting:
 		_update_host_status()
 		if current_map != "":
-			_load_map.rpc_id(_id, current_map, match_bots)
+			_load_map.rpc_id(_id, current_map, match_bots, match_teams)
 
 
 func _on_peer_disconnected(id: int) -> void:

@@ -7,10 +7,17 @@ const Bullet := preload("res://scripts/bullet.gd")
 const FIRE_DELAY := 0.25
 const Bot := preload("res://scripts/bot.gd")
 const WIN_KILLS := 10
+const ZOMBIE_ID := -100  # lives on the zombie map, whatever the Bots setting
 const NEAR := 96.0  # this close, a bush hides nobody
 const REVEAL_TIME := 0.7
 
 var spawns: Array[Vector2] = []
+# 2 vs 2: two stages of two matches; 3 match wins take it (2-2 goes to a decider).
+const ROUND_KILLS := 5
+const TEAM_NAMES := ["BLUE", "RED"]
+var team_of: Dictionary = {}  # id -> 0 or 1, decided by the host
+var rounds := [0, 0]
+var round_kills := [0, 0]
 var players: Dictionary = {}  # peer_id -> player
 var stick: Control
 var aim_stick: Control
@@ -28,11 +35,14 @@ var wait_label: Label
 var brains: Dictionary = {}  # bot id (negative) -> brain, host only
 var grid: AStarGrid2D
 var frames := 0
+var shake := 0.0
+var my_hp := 100
 var shot_budget: Dictionary = {}  # peer_id -> [shots allowed, last time in ms]
 var last_death: Dictionary = {}  # peer_id -> ms, host only
 
 
 func _ready() -> void:
+	Progress.start_match(Net.current_map, Net.in_room() and Net.player_characters.size() > 1)
 	var hud := CanvasLayer.new()
 	add_child(hud)
 	stick = Joystick.new()
@@ -79,11 +89,13 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if winner == 0:
+		Progress.tick(delta)
 	_update_players()
 	_update_stealth(delta)
 	_update_names()
 	frames += 1
-	if multiplayer.is_server() and Net.match_bots > 0 and frames > 3:
+	if multiplayer.is_server() and (Net.match_teams or Net.match_bots > 0 or players.has(ZOMBIE_ID)) and frames > 3:
 		_run_bots(delta)
 	var id := multiplayer.get_unique_id()
 	if not players.has(id):
@@ -107,6 +119,13 @@ func _physics_process(delta: float) -> void:
 		aim = _read_aim(me)
 	me.move(dir, aim, delta)
 	camera.position = me.position
+	# Being hit shakes the screen and buzzes the phone.
+	if me.hp < my_hp:
+		shake = 9.0
+		Input.vibrate_handheld(120 if me.hp <= 0 else 40)
+	my_hp = me.hp
+	shake = move_toward(shake, 0.0, delta * 45.0)
+	camera.offset = Vector2(randf_range(-shake, shake), randf_range(-shake, shake))
 	if aim != Vector2.ZERO and cooldown <= 0.0:
 		cooldown = FIRE_DELAY
 		if Net.in_room():
@@ -125,7 +144,7 @@ func _read_aim(me: Node2D) -> Vector2:
 	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and get_viewport().gui_get_hovered_control() == null:
 		return me.position.direction_to(get_global_mouse_position())
 	if Input.is_physical_key_pressed(KEY_SPACE):
-		return Vector2.RIGHT.rotated(-me.ROWS.find(me.row) * -PI / 4.0)
+		return Vector2.RIGHT.rotated(me.ROWS.find(me.row) * PI / 4.0)
 	return Vector2.ZERO
 
 
@@ -135,13 +154,19 @@ func _spawn_bullet(shooter: CharacterBody2D, from: Vector2, aim: Vector2) -> voi
 	var b := Bullet.new()
 	b.add_to_group("bullets")
 	b.position = from
+	if shooter.zombie:
+		b.color = Color(0.55, 1.0, 0.2)  # toxic spit
 	b.dir = aim
 	b.shooter = shooter
+	b.mine = players.find_key(shooter) == multiplayer.get_unique_id()
 	b.shooter_id = players.find_key(shooter)
+	for o in players:
+		if o != b.shooter_id and _same_team(o, b.shooter_id):
+			b.ignore.append(players[o].get_rid())
 	add_child(b)
 	shooter.flash = 0.08
 	shooter.reveal = REVEAL_TIME
-	Sfx.play(self, "shoot", from)
+	Sfx.play(self, "spit" if shooter.zombie else "shoot", from)
 
 
 @rpc("any_peer", "reliable")
@@ -171,7 +196,7 @@ func _safe_spawn(who: Node2D) -> Vector2:
 	for point in spawns:
 		var nearest := INF
 		for p in players.values():
-			if p != who and p.hp > 0:
+			if p != who and p.hp > 0 and not _same_team(players.find_key(p), players.find_key(who)):
 				nearest = minf(nearest, point.distance_to(p.position))
 		if nearest > best_distance:
 			best_distance = nearest
@@ -184,33 +209,56 @@ func _update_players() -> void:
 	var ids: Array = [multiplayer.get_unique_id()]
 	ids.append_array(multiplayer.get_peers())
 	ids.sort()
-	for i in Net.match_bots:
+	for i in (maxi(0, 4 - ids.size()) if Net.match_teams else Net.match_bots):
 		ids.append(-(i + 1))
+	if get_parent().get("map_id") == "zombie" and not Net.match_teams:
+		ids.append(ZOMBIE_ID)
 	for id in players.keys():
 		if not ids.has(id):
 			players[id].queue_free()
 			players.erase(id)
 			scores.erase(id)
+			team_of.erase(id)
 			_show_scores()
 	for i in ids.size():
 		if not players.has(ids[i]):
 			var p := Player.new()
 			p.position = spawns[i % spawns.size()]
+			if ids[i] == ZOMBIE_ID:
+				p.position = bounds / 2.0  # it starts in the middle
 			p.spawn = p.position
-			p.died.connect(_on_local_death)
+			p.died.connect(_on_local_death.bind(p))
 			# The host owns the bots.
 			p.is_local = ids[i] == multiplayer.get_unique_id() or (ids[i] < 0 and multiplayer.is_server())
 			add_child(p)
-			if ids[i] < 0:
+			if ids[i] == ZOMBIE_ID:
+				p.become_zombie()
+			elif ids[i] < 0:
 				p.sprite.modulate = Color(1.0, 0.55, 0.55)
 			players[ids[i]] = p
 	for id in players:
+		if id == ZOMBIE_ID:
+			continue
 		var skin := 0  # bots keep the gunman
 		if id == multiplayer.get_unique_id():
 			skin = Net.selected_character
 		elif id > 0:
 			skin = Net.player_characters.get(id, 0)
 		players[id].set_skin(skin)
+	if Net.match_teams and multiplayer.is_server():
+		var changed := false
+		for id in ids:
+			if not team_of.has(id):
+				var blue := team_of.values().count(0)
+				team_of[id] = 0 if blue <= team_of.size() - blue else 1
+				_place(id)
+				changed = true
+		if changed and Net.in_room():
+			_set_match.rpc(team_of, rounds, round_kills)
+	if Net.match_teams:
+		for id in players:
+			if team_of.has(id):
+				players[id].sprite.modulate = Color(0.65, 0.8, 1.0) if team_of[id] == 0 else Color(1.0, 0.6, 0.6)
 
 
 @rpc("any_peer", "unreliable_ordered")
@@ -238,7 +286,7 @@ func _update_stealth(delta: float) -> void:
 		if p == me:
 			p.modulate.a = 0.55 if hidden else 1.0
 		else:
-			p.visible = not hidden or (me != null and me.position.distance_to(p.position) < NEAR)
+			p.visible = not hidden or _same_team(players.find_key(p), multiplayer.get_unique_id()) or (me != null and me.position.distance_to(p.position) < NEAR)
 
 
 # ---------- Bots (run on the host) ----------
@@ -263,7 +311,10 @@ func _run_bots(delta: float) -> void:
 			bot.tick_respawn(delta, _safe_spawn)
 			brains[id] = Bot.new()  # react again like a new bot
 		elif winner == 0:
-			brain.think(bot, humans, grid, delta)
+			var targets := humans
+			if Net.match_teams:
+				targets = players.keys().filter(func(o): return not _same_team(o, id)).map(func(o): return players[o])
+			brain.think(bot, targets, grid, delta)
 			dir = brain.dir
 			aim = brain.aim
 			if brain.shot != Vector2.ZERO:
@@ -316,6 +367,8 @@ func _bot_shoot(id: int, from: Vector2, aim: Vector2) -> void:
 # ---------- Score ----------
 
 func _name_of(id: int) -> String:
+	if id == ZOMBIE_ID:
+		return "Zombie"
 	if id < 0:
 		return "Bot %d" % -id
 	var text: String = Net.player_names.get(id, "")
@@ -340,8 +393,11 @@ func _update_names() -> void:
 	if board.text != text:
 		board.text = text
 
-# Runs on the device of the player who died.
-func _on_local_death(killer: int) -> void:
+# Runs on the device of the player who died (the host also runs it for bots).
+func _on_local_death(killer: int, victim: Node) -> void:
+	var victim_id: int = players.find_key(victim)
+	if victim_id == multiplayer.get_unique_id():
+		Progress.streak(0)  # only our own death ends our streak
 	if multiplayer.is_server():
 		_add_kill(killer)
 	else:
@@ -364,6 +420,7 @@ func _report_death(killer: int) -> void:
 @rpc("any_peer", "reliable")
 func _ask_scores() -> void:
 	if multiplayer.is_server():
+		_set_match.rpc_id(multiplayer.get_remote_sender_id(), team_of, rounds, round_kills)
 		_set_scores.rpc_id(multiplayer.get_remote_sender_id(), scores, winner)
 
 
@@ -371,13 +428,44 @@ func _ask_scores() -> void:
 func _add_kill(killer: int) -> void:
 	if winner != 0 or not players.has(killer):
 		return
-	scores[killer] = scores.get(killer, 0) + 1
-	var won: int = killer if scores[killer] >= WIN_KILLS else 0
-	_set_scores.rpc(scores, won)
+	var updated := scores.duplicate()  # keep the old scores to count new kills
+	updated[killer] = updated.get(killer, 0) + 1
+	var won: int = killer if updated[killer] >= WIN_KILLS else 0
+	if Net.match_teams:
+		won = 0
+		var t: int = team_of.get(killer, 0)
+		round_kills[t] += 1
+		if round_kills[t] >= ROUND_KILLS:
+			rounds[t] += 1
+			round_kills = [0, 0]
+			if rounds[t] >= 3:
+				won = 100 + t
+		if Net.in_room():
+			_set_match.rpc(team_of, rounds, round_kills)
+		if won == 0 and round_kills == [0, 0]:
+			if Net.in_room():
+				_new_round.rpc()
+			else:
+				_new_round()
+	_set_scores.rpc(updated, won)
 
 
 @rpc("authority", "reliable", "call_local")
 func _set_scores(new_scores: Dictionary, won: int) -> void:
+	var mine := multiplayer.get_unique_id()
+	var gained: int = new_scores.get(mine, 0) - scores.get(mine, 0)
+	if gained > 0:
+		Progress.add("kills", gained)
+		Progress.streak(gained)
+		Progress.add_xp(gained * 10)
+	if won != 0 and winner == 0:
+		Progress.add_xp(100 if _is_mine(won) else 30)  # match finished
+	if _is_mine(won) and winner == 0:
+		Progress.add("wins")
+		Progress.coins += 50
+		if Net.in_room() and Net.player_characters.size() > 1:
+			Progress.add("online_wins")
+		Progress.save_file()
 	scores = new_scores.duplicate()
 	winner = won
 	if won != 0:
@@ -387,13 +475,19 @@ func _set_scores(new_scores: Dictionary, won: int) -> void:
 
 @rpc("authority", "reliable", "call_local")
 func _restart() -> void:
+	# "Play again" is a new match for the missions too.
+	Progress.start_match(Net.current_map, Net.in_room() and Net.player_characters.size() > 1)
 	scores.clear()
 	winner = 0
 	_clear_bullets()
 	brains.clear()
-	for p in players.values():
-		p.position = p.spawn
-		p.set_hp(100)
+	rounds = [0, 0]
+	round_kills = [0, 0]
+	for id in players:
+		if Net.match_teams:
+			_place(id)
+		players[id].position = players[id].spawn
+		players[id].set_hp(100)
 	_show_scores()
 
 
@@ -405,13 +499,17 @@ func _clear_bullets() -> void:
 func _show_scores() -> void:
 	var mine := multiplayer.get_unique_id()
 	score_label.text = "\nFirst to %d" % WIN_KILLS
+	if Net.match_teams:
+		var played: int = rounds[0] + rounds[1]
+		var label := "Decider" if played >= 4 else "Stage %d - Match %d" % [played / 2 + 1, played % 2 + 1]
+		score_label.text = "\n%s    BLUE %d : %d RED    (kills %d : %d of %d)" % [label, rounds[0], rounds[1], round_kills[0], round_kills[1], ROUND_KILLS]
 	# Friends can still join during the match, so keep the online code on screen.
 	if multiplayer.multiplayer_peer is RelayPeer and multiplayer.is_server():
 		score_label.text += "   -   Code: %s" % Net.room_name
 	_update_names()
 	var over := winner != 0
 	if over and not end_menu.visible:
-		Sfx.play(self, "win" if winner == mine else "lose")
+		Sfx.play(self, "win" if _is_mine(winner) else "lose")
 	end_menu.visible = over
 	for s in [stick, aim_stick]:
 		s.visible = not over
@@ -420,8 +518,8 @@ func _show_scores() -> void:
 			s.reset()
 	if not over:
 		return
-	var won := winner == mine
-	winner_label.text = "YOU WIN!" if won else "%s WINS" % _name_of(winner)
+	var won := _is_mine(winner)
+	winner_label.text = "YOU WIN!" if won else "%s WINS" % (TEAM_NAMES[winner - 100] if Net.match_teams and winner >= 100 else _name_of(winner))
 	winner_label.add_theme_color_override("font_color", Color(0.4, 1.0, 0.4) if won else Color(1.0, 0.35, 0.35))
 	var host := multiplayer.is_server()
 	again_button.visible = host
@@ -433,6 +531,7 @@ func _build_end_menu(hud: CanvasLayer) -> void:
 	end_menu.color = Color(0, 0, 0, 0.75)
 	end_menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	end_menu.visible = false
+	end_menu.theme = UI.theme()
 	hud.add_child(end_menu)
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -454,3 +553,50 @@ func _build_end_menu(hud: CanvasLayer) -> void:
 func _on_back() -> void:
 	Net.leave()
 	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
+
+
+# ---------- 2 vs 2 ----------
+
+func _same_team(a: int, b: int) -> bool:
+	return Net.match_teams and team_of.has(a) and team_of.has(b) and team_of[a] == team_of[b]
+
+
+func _is_mine(won: int) -> bool:
+	if Net.match_teams:
+		return won >= 100 and team_of.get(multiplayer.get_unique_id(), -1) == won - 100
+	return won == multiplayer.get_unique_id()
+
+
+# Teams start on opposite sides and swap sides in stage 2.
+func _place(id: int) -> void:
+	if not players.has(id) or not team_of.has(id):
+		return
+	var sorted := spawns.duplicate()
+	sorted.sort_custom(func(a, b): return a.x < b.x)
+	var side: int = team_of[id]
+	if rounds[0] + rounds[1] >= 2:
+		side = 1 - side
+	var mates := team_of.keys().filter(func(o): return team_of[o] == team_of[id])
+	mates.sort()
+	var k: int = mates.find(id) % sorted.size()
+	players[id].spawn = sorted[k] if side == 0 else sorted[sorted.size() - 1 - k]
+	players[id].position = players[id].spawn
+
+
+@rpc("authority", "reliable")
+func _set_match(teams: Dictionary, new_rounds: Array, kills: Array) -> void:
+	var fresh := teams.keys().filter(func(o): return not team_of.has(o))
+	team_of = teams.duplicate()
+	rounds = new_rounds.duplicate()
+	round_kills = kills.duplicate()
+	for id in fresh:
+		_place(id)
+
+
+@rpc("authority", "reliable", "call_local")
+func _new_round() -> void:
+	_clear_bullets()
+	brains.clear()
+	for id in players:
+		_place(id)
+		players[id].set_hp(100)

@@ -14,6 +14,9 @@ static func play(node: Node, sound: String, at: Variant = null) -> void:
 		player.max_distance = 1200.0
 	player.stream = load("res://assets/sounds/%s.wav" % sound)
 	player.volume_db = -6.0
+	# Small changes in pitch, so repeated shots do not sound identical.
+	if sound in ["shoot", "spit", "impact", "hit"]:
+		player.pitch_scale = randf_range(0.92, 1.08)
 	# Added to the root so the sound survives a scene change.
 	player.finished.connect(player.queue_free)
 	node.get_tree().root.add_child.call_deferred(player)

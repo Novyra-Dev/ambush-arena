@@ -17,6 +17,7 @@ const BARREL := Vector2i(1, 6)
 
 const MAPS := {
 	"jungle": {
+		"theme": "moss",
 		"floor": [Vector2i(0, 0), Vector2i(1, 0)],
 		"tint": Color(0.45, 0.62, 0.32),
 		"quarter": [
@@ -32,6 +33,7 @@ const MAPS := {
 		],
 	},
 	"base": {
+		"theme": "",
 		"floor": [Vector2i(4, 2), Vector2i(5, 3)],
 		"tint": Color(0.75, 0.72, 0.62),
 		"quarter": [
@@ -47,6 +49,7 @@ const MAPS := {
 		],
 	},
 	"dunes": {
+		"theme": "sand",
 		"floor": [Vector2i(1, 2), Vector2i(0, 3)],
 		"quarter": [
 			"############",
@@ -60,6 +63,7 @@ const MAPS := {
 		],
 	},
 	"warehouse": {
+		"theme": "cracks",
 		"floor": [Vector2i(0, 2), Vector2i(1, 3)],
 		"quarter": [
 			"############",
@@ -73,6 +77,7 @@ const MAPS := {
 		],
 	},
 	"lava": {
+		"theme": "cracks",
 		"floor": [Vector2i(3, 2), Vector2i(2, 3)],
 		"quarter": [
 			"############",
@@ -86,6 +91,7 @@ const MAPS := {
 		],
 	},
 	"beach": {
+		"theme": "sand",
 		"floor": [Vector2i(0, 0), Vector2i(1, 0)],
 		"tint": Color(0.93, 0.8, 0.52),
 		"quarter": [
@@ -102,6 +108,7 @@ const MAPS := {
 		],
 	},
 	"city": {
+		"theme": "cracks",
 		"floor": [Vector2i(4, 2), Vector2i(5, 3)],
 		"tint": Color(0.5, 0.52, 0.58),
 		"quarter": [
@@ -118,6 +125,7 @@ const MAPS := {
 		],
 	},
 	"swamp": {
+		"theme": "moss",
 		"floor": [Vector2i(0, 0), Vector2i(1, 0)],
 		"tint": Color(0.3, 0.38, 0.27),
 		"quarter": [
@@ -134,6 +142,7 @@ const MAPS := {
 		],
 	},
 	"ice": {
+		"theme": "snow",
 		"floor": [Vector2i(1, 1), Vector2i(0, 1)],
 		"tint": Color(0.72, 0.86, 1.0),
 		"quarter": [
@@ -150,6 +159,7 @@ const MAPS := {
 		],
 	},
 	"temple": {
+		"theme": "cracks",
 		"floor": [Vector2i(4, 2), Vector2i(5, 3)],
 		"tint": Color(0.82, 0.62, 0.4),
 		"quarter": [
@@ -163,6 +173,123 @@ const MAPS := {
 			"#.............",
 			"#....#...#..C.",
 			"#..B.....#....",
+		],
+	},
+	"castle": {
+		"theme": "cracks",
+		"floor": [Vector2i(4, 2), Vector2i(5, 3)],
+		"tint": Color(0.62, 0.62, 0.7),
+		"quarter": [
+			"##############",
+			"#.............",
+			"#.S...........",
+			"#...###.###...",
+			"#...#.....C...",
+			"#...#..S......",
+			"#.......##.###",
+			"#...#...#.....",
+			"#...###.#..B..",
+			"#GG...........",
+		],
+	},
+	"graveyard": {
+		"theme": "cracks",
+		"floor": [Vector2i(0, 0), Vector2i(1, 0)],
+		"tint": Color(0.36, 0.36, 0.44),
+		"quarter": [
+			"##############",
+			"#.....GG......",
+			"#.S...........",
+			"#...#..#..#..#",
+			"#.............",
+			"#GG.#..#..#...",
+			"#GG......S....",
+			"#...#..#..#..#",
+			"#.............",
+			"#..C....GG....",
+		],
+	},
+	"farm": {
+		"theme": "",
+		"floor": [Vector2i(0, 0), Vector2i(1, 0)],
+		"tint": Color(0.72, 0.6, 0.32),
+		"quarter": [
+			"##############",
+			"#.............",
+			"#.S..GGGG.....",
+			"#....GGGG..CC.",
+			"#.............",
+			"#.####....GGGG",
+			"#.#..B....GGGG",
+			"#.......S.....",
+			"#..GGG.....#..",
+			"#..GGG..B..#..",
+		],
+	},
+	"islands": {
+		"theme": "sand",
+		"floor": [Vector2i(1, 2), Vector2i(0, 3)],
+		"tint": Color(0.95, 0.86, 0.6),
+		"quarter": [
+			"~~~~~~~~~~~~~~",
+			"~.....~~~~....",
+			"~.S...~~~~..C.",
+			"~.............",
+			"~.....~~~~.S..",
+			"~~~.~~~~~~....",
+			"~~~.~~~~~~~.~~",
+			"~........~~.~~",
+			"~..GG.........",
+			"~..GG..C......",
+		],
+	},
+	"maze": {
+		"theme": "",
+		"floor": [Vector2i(0, 2), Vector2i(1, 3)],
+		"tint": Color(0.7, 0.78, 0.7),
+		"quarter": [
+			"##############",
+			"#.............",
+			"#.S..#....#...",
+			"#....#....#...",
+			"#..###..###..#",
+			"#.............",
+			"#....#..S.#...",
+			"###..#....###.",
+			"#....##.......",
+			"#.........G#..",
+		],
+	},
+	"oasis": {
+		"theme": "sand",
+		"floor": [Vector2i(1, 2), Vector2i(0, 3)],
+		"tint": Color(1.0, 0.9, 0.7),
+		"quarter": [
+			"############",
+			"#...........",
+			"#.S.....C...",
+			"#....##.....",
+			"#...........",
+			"#.C.....GGGG",
+			"#......GG~~~",
+			"#..S...G~~~~",
+		],
+	},
+	"zombie": {
+		"theme": "cracks",
+		"floor": [Vector2i(0, 0), Vector2i(1, 0)],
+		"tint": Color(0.36, 0.42, 0.36),
+		"quarter": [
+			"##############",
+			"#.....GG......",
+			"#.S...........",
+			"#...####...C..",
+			"#...#.........",
+			"#.......GG....",
+			"#GG..B..GG....",
+			"#GG...........",
+			"#...###..S....",
+			"#.............",
 		],
 	},
 }
@@ -184,6 +311,7 @@ func _ready() -> void:
 	var tiles := _build_tileset(data["floor"])
 	var ground := _add_layer(tiles)
 	var decor := Decor.new()
+	decor.theme = data.get("theme", "")
 	add_child(decor)
 	var objects := _add_layer(tiles)
 	ground.modulate = data.get("tint", Color.WHITE)
@@ -194,6 +322,8 @@ func _ready() -> void:
 		for x in rows[y].length():
 			var cell := Vector2i(x, y)
 			ground.set_cell(cell, 0, data["floor"][(x + y) % 2])
+			if rows[y][x] in ["#", "C", "B"]:
+				decor.blocks.append(cell)
 			match rows[y][x]:
 				"#": objects.set_cell(cell, 0, WALL)
 				"C": objects.set_cell(cell, 0, CRATE)
@@ -203,8 +333,7 @@ func _ready() -> void:
 					decor.water.append(cell)
 					_add_water(water, cell)
 				".":
-					if data.has("tint"):
-						decor.plain.append(cell)
+					decor.plain.append(cell)
 				"S": spawn_points.append(Vector2((x + 0.5) * CELL_PX, (y + 0.5) * CELL_PX))
 
 	var leaves := Decor.new()
